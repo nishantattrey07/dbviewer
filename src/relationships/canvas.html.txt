@@ -1,0 +1,136 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DB Viewer • Relationship map</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101718;color:#eff4ed;font:14px -apple-system,system-ui,sans-serif;--gold:#ffcb71;--teal:#88ded0;--muted:#adc0c0;--line:#2b383b;overflow:hidden}
+header,nav,footer,.tools,.row{display:flex;align-items:center;gap:10px}header{height:66px;padding:0 22px;border-bottom:1px solid var(--line)}header strong{font-size:18px}small,.tag{font:11px ui-monospace,monospace;letter-spacing:1px;color:var(--teal)}header span{color:var(--muted)}header small{margin-left:auto}button,input{border:1px solid var(--line);background:#162123;color:inherit;font:inherit;padding:8px 12px;border-radius:7px}button{cursor:pointer}button:hover,button:focus-visible{border-color:var(--teal)}button.on{color:var(--gold);background:#372e20;border-color:#8d6b37}#layout{display:grid;grid-template-columns:minmax(0,1fr) 322px;height:calc(100dvh - 66px)}main{position:relative;min-width:0;background:radial-gradient(#253333 1px,transparent 1.2px) 0 0/20px 20px,#0b1214}
+nav,footer,.tools{position:absolute;background:#10191bee;border:1px solid var(--line);border-radius:10px;padding:5px;gap:4px}nav{top:16px;left:18px}footer{bottom:18px;left:18px}.tools{bottom:18px;right:18px}nav span,footer span{padding:0 8px;font-size:13px;color:var(--muted)}nav button,footer button{background:none;border-color:transparent}#count{position:absolute;top:31px;right:22px;color:var(--muted);font-size:13px}#stage{width:100%;height:100%;display:block;cursor:grab;touch-action:none;user-select:none}#stage:active{cursor:grabbing}g[data-id]{cursor:move}svg text{pointer-events:none}aside{border-left:1px solid var(--line);padding:22px;overflow:auto;background:#121c1e}h2{font-size:25px;margin:8px 0;overflow-wrap:anywhere}h3{font-size:14px;margin:22px 0 10px}p{line-height:1.55;color:var(--muted);margin:8px 0 15px}.accent{color:var(--gold)}.primary{background:var(--gold);color:#2b2215;font-weight:600;border:none}#guide{border-bottom:1px solid var(--line);padding-bottom:20px;margin-bottom:22px}#guide b{font-size:17px;display:block;margin-top:7px}#links button{display:block;width:100%;margin-bottom:7px;text-align:left;padding:11px}#links span{display:block;font-size:12px;margin-top:5px;color:var(--muted);overflow-wrap:anywhere}.row{justify-content:space-between;font-size:13px;padding:6px 0;border-bottom:1px solid var(--line)}.row span{color:var(--muted);max-width:45%;overflow-wrap:anywhere}summary{cursor:pointer;margin:20px 0 8px;color:var(--teal)}#find{width:185px}#notice{position:absolute;left:20px;bottom:80px;color:var(--gold)}@media(max-width:1000px){#layout{grid-template-columns:minmax(0,1fr) 265px}aside{padding:14px}#count,footer span,header span{display:none}nav button{padding:6px}header small{display:none}}
+#layout{grid-template-rows:minmax(0,1fr)}main,aside{min-height:0}aside{overflow-wrap:anywhere}button:disabled{opacity:.55;cursor:default}#notice:not(:empty){background:#101718;padding:6px;max-width:90%}
+@media(max-width:820px){#layout{grid-template-columns:100%;grid-template-rows:55% 45%}aside{border-top:1px solid var(--line)}header{padding:0 8px;gap:5px}#find{min-width:0;flex:1}header button{white-space:nowrap}nav,footer{left:6px;gap:0}.tools{right:6px}nav{top:5px}footer,.tools{bottom:5px}footer button,.tools button,header button{padding:6px}nav span{display:none}}
+@media(max-width:510px){header strong{display:none}footer button,.tools button{padding:5px;font-size:12px}}
+@media(max-height:500px){body{overflow:auto}#layout{min-height:470px}}
+</style>
+<header><strong>DB Viewer</strong><span> / &nbsp; Relationships</span><small>LOCAL SNAPSHOT &nbsp; • &nbsp; SCHEMA ONLY</small><input id="find" list="names" placeholder="Find a table  /" aria-label="Find a table"><datalist id="names"></datalist><button id="back" disabled>Back</button><button id="start">Start over</button></header>
+<div id="layout"><main><svg id="stage" xmlns="http://www.w3.org/2000/svg" aria-label="Interactive table graph"></svg>
+<nav aria-label="Distance from selected table"><span>Show</span><button data-depth="1">Direct</button><button data-depth="2">2 hops</button><button data-depth="3">3 hops</button><button data-depth="0">All</button></nav><div id="count"></div>
+<footer><button id="minus" aria-label="Zoom out">−</button><span id="ratio"></span><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit</button><button id="reset">Reset layout</button></footer>
+<div class="tools"><button id="detail">Show keys</button></div><div id="notice" role="status"></div></main>
+<aside><small class="accent">SELECTED TABLE</small><h2 aria-live="polite" id="title"></h2><div id="meta"></div><div id="links"></div><details><summary id="summary"></summary><div id="fields"></div></details><div id="guide"></div><p>Gold shows direct links. Each hop adds one more step. Drag the background to pan or a card to move it. Scroll to zoom. Arrows point to the referenced table.</p></aside></div>
+<script>
+'use strict';
+const data=/*DATA*/null;
+if (!data) { document.body.textContent='No snapshot loaded'; throw Error('Generate sample first'); }
+const {nodes,edges:records,depth:initialDepth}=data, names=nodes.map(n=>n.name), $=id=>document.getElementById(id), stage=$('stage');
+const unavailable=new Set(nodes.filter(n=>n.unavailable).map(n=>n.name));
+const columns=new Map(nodes.map(n=>[n.name,n.columns]));
+const links=records.map(([a,b,pairs])=>[names[a],pairs.map(m=>m[0]).join(', '),names[b],pairs.map(m=>m[1]).join(', ')]);
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+$('names').innerHTML=names.map(n=>`<option value="${esc(n)}"></option>`).join('');
+const home=()=>nodes.map(n=>[n.x*309,n.y*154]);
+const ids=new Map(names.map((n,i)=>[n,i]));
+const id=n=>ids.get(n);
+const byTable=new Map(names.map(n=>[n,[]]));
+for(const edge of links){
+ byTable.get(edge[0]).push(edge);
+ if(edge[0]!==edge[2])byTable.get(edge[2]).push(edge);
+}
+const incident=n=>byTable.get(n),peer=(e,n)=>e[0]===n?e[2]:e[0];
+let pos=home(),selected=names[0],depth=initialDepth,expanded=false,z=1,ox=0,oy=0,drag=null;
+const gold='#ffcb71',teal='#88ded0',grey='#708c94',W=235,H=()=>expanded?94:58;
+function visible(){
+ if(!depth)return names;
+ const d=new Map([[selected,0]]);
+ for(const [n,i] of d) if(!depth||i<depth) for(const e of incident(n)){
+   const t=peer(e,n);if(!d.has(t))d.set(t,i+1);
+ }
+ return [...d.keys()];
+}
+function draw(){
+ const shown=visible(),included=new Set(shown),edges=links.filter(([a,,b])=>included.has(a)&&included.has(b));
+ let svg='<defs>'+[gold,teal,grey].map(c=>`<marker id="m${c.slice(1)}" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="${c}"/></marker>`).join('')+`</defs><g transform="translate(${ox} ${oy}) scale(${z})">`;
+ const h=H(),neighbors=new Set(incident(selected).map(e=>peer(e,selected)));
+ for(const [a,,b] of edges){
+   const [x,y]=pos[id(a)],[u,v]=pos[id(b)],dx=u-x,dy=v-y,c=[a,b].includes(selected)?gold:grey;
+   let path;
+   if(a===b) path=`M${x+35} ${y}v-30h130v30`;
+   else if(Math.abs(dx)>W && Math.abs(dy)>h && Math.abs(dx)<410){
+     const sx=x+(dx>0?W:0),sy=y+h/2,tx=u+W*(dx>0?.22:.78),ty=v+(dy>0?0:h),bend=sx+Math.sign(dx)*32;
+     path=`M${sx} ${sy}H${bend}V${ty-Math.sign(dy)*28}H${tx}V${ty}`;
+   } else if(Math.abs(dx)/W>Math.abs(dy)/h){
+     const sx=x+(dx>0?W:0),tx=u+(dx>0?0:W),mid=(sx+tx)/2;
+     path=`M${sx} ${y+h/2}C${mid} ${y+h/2} ${mid} ${v+h/2} ${tx} ${v+h/2}`;
+   } else {
+     const sy=y+(dy>0?h:0),ty=v+(dy>0?0:h),mid=(sy+ty)/2;
+     path=`M${x+W/2} ${sy}C${x+W/2} ${mid} ${u+W/2} ${mid} ${u+W/2} ${ty}`;
+   }
+   svg+=`<path d="${path}" stroke="${c}" fill="none" stroke-width="${c===gold?3:2}" marker-end="url(#m${c.slice(1)})"/>`;
+ }
+ for(const n of shown){
+   const [x,y]=pos[id(n)],on=n===selected,near=neighbors.has(n),c=on?gold:near?teal:'#52676b';
+   const keys=expanded && columns.get(n).filter(f=>f[2]).sort((a,b)=>a[2]-b[2]).map(f=>f[0]).join(', ');
+   svg+=`<g data-id="${id(n)}" transform="translate(${x} ${y})"><rect width="${W}" height="${h}" rx="11" fill="${on?'#382e1e':'#182528'}" stroke="${c}" stroke-width="${on?3:1.5}"/><text x="15" y="26" font-size="17" font-weight="600" fill="${on?gold:'#eff4ed'}">${esc(n.length>22?n.slice(0,21)+"…":n||'""')}</text><text x="15" y="45" fill="#a5bdbc" font-size="13">${unavailable.has(n)?"Unavailable":columns.get(n).length+" columns"}   ·   ${incident(n).length} ${incident(n).length===1?'link':'links'}</text>`;
+   if(expanded)svg+=`<path d="M12 56H223" stroke="#45595a"/><text x="14" y="78" font-size="${keys.length>23?12:14}" fill="${teal}">PK   ${esc(keys.length>24?keys.slice(0,23)+"…":keys||(unavailable.has(n)?"Unavailable":"None"))}</text>`;
+   svg+='</g>';
+ }
+ stage.innerHTML=svg+'</g>';camera();$('count').textContent=`${shown.length} of ${names.length} tables  ·  ${edges.length} links`;
+}
+function camera(){
+ stage.lastElementChild.setAttribute('transform',`translate(${ox} ${oy}) scale(${z})`);
+ $('ratio').textContent=Math.round(z*100)+'%';
+}
+function fit(redraw=false){
+ const pts=visible().map(n=>pos[id(n)]),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys)-34;
+ const w=Math.max(...xs)+W-x,h=Math.max(...ys)+H()-y;
+ z=Math.max(.001,Math.min(1.38,(stage.clientWidth-64)/w,(stage.clientHeight-160)/h));ox=(stage.clientWidth-w*z)/2-x*z;oy=(stage.clientHeight-h*z)/2-y*z;if(redraw===true)draw();else camera();
+}
+function zoom(f,x=stage.clientWidth/2,y=stage.clientHeight/2){const next=Math.max(.001,Math.min(3,z*f));ox=x-(x-ox)*next/z;oy=y-(y-oy)*next/z;z=next;camera()}
+function render(keepCamera=false){
+ const fields=columns.get(selected),pk=fields.filter(f=>f[2]).sort((a,b)=>a[2]-b[2]).map(f=>f[0]);
+ $('title').textContent=selected||'""';$('meta').textContent='Primary key: '+(pk.join(', ')||(unavailable.has(selected)?'Unavailable':'None'));
+ $('summary').textContent=unavailable.has(selected)?'Columns unavailable':`All ${fields.length} columns`;
+ renderFields();
+ $('links').innerHTML=[true,false].map(out=>{
+ const es=incident(selected).filter(e=>(e[0]===selected)===out);
+ return es.length?`<h3>${out?'References':'Referenced by'}</h3>`+es.map(e=>`<button data-peer="${id(peer(e,selected))}">${esc(peer(e,selected)||'""')}<span>${esc(e[1])} → ${esc(e[3])}</span></button>`).join(''):'';
+ }).join('') || '<p>No resolved visible links for this table.</p>';
+ $('guide').innerHTML='<small>HOW TO EXPLORE</small><p>Choose a linked table below to follow a key. Direct shows one step. Each hop adds another step. Only resolved, visible keys are mapped. This snapshot does not refresh.</p>';
+ document.querySelectorAll('[data-depth]').forEach(el=>{const active=Number(el.dataset.depth)===depth;el.classList.toggle('on',active);el.setAttribute('aria-pressed',String(active))});
+ $('detail').textContent=expanded?'Compact cards':'Show keys';if(keepCamera)draw();else fit(true);
+}
+function renderFields(){
+ const fields=columns.get(selected);
+ $('fields').innerHTML=document.querySelector('details').open ? fields.map(([f,t,k])=>`<div class="row">${esc(f)}<span>${k?'PK · ':''}${esc(t)}</span></div>`).join('') : '';
+}
+document.querySelector('details').ontoggle=renderFields;
+const trail=[];
+function select(n,keepCamera=false,remember=true){
+ if(!ids.has(n))return;
+ if(remember && selected!==n){trail.push(selected);if(trail.length>64)trail.shift()}
+ selected=n;$('back').disabled=!trail.length;$('notice').textContent='';$('find').value='';
+ render(keepCamera);document.querySelector('aside').scrollTop=0;
+}
+$('back').onclick=()=>select(trail.pop(),false,false);
+function start(){trail.length=0;depth=initialDepth;pos=home();expanded=false;select(names[0],false,false)}
+$('links').onclick=e=>select(names[Number(e.target.closest('button')?.dataset.peer)]);
+for(const btn of document.querySelectorAll('[data-depth]'))btn.onclick=()=>{depth=+btn.dataset.depth;render()};
+$('start').onclick=start;$('fit').onclick=fit;$('reset').onclick=()=>{pos=home();fit(true)};$('detail').onclick=()=>{expanded=!expanded;render()};
+$('plus').onclick=()=>zoom(1.2);$('minus').onclick=()=>zoom(1/1.2);
+function findTable(input){
+ const text=input.value;if(!text)return;
+ if(ids.has(text)){select(text);return}
+ const term=text.toLowerCase(),exact=names.filter(n=>n.toLowerCase()===term);
+ const hits=exact.length?exact:names.filter(n=>n.toLowerCase().includes(term));
+ if(hits.length===1)select(hits[0]);
+ else $('notice').textContent=hits.length?`${hits.length} matches · choose a table`:'No matching table in this snapshot';
+}
+$('find').oninput=()=>{$('notice').textContent=''};
+$('find').onchange=e=>findTable(e.target);
+$('find').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();findTable(e.target);if(!e.target.value)e.target.blur()}};
+window.onkeydown=e=>{if(e.target.tagName==='INPUT')return;if(e.key==='/'){e.preventDefault();$('find').focus()}if(e.key==='0')fit();if(e.key==='Escape')start()};
+stage.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0015),e.offsetX,e.offsetY)};
+stage.onpointerdown=e=>{if(e.button!==0)return;const name=names[Number(e.target.closest('[data-id]')?.dataset.id)];drag={name,x:e.clientX,y:e.clientY,origin:name!==undefined?pos[id(name)]:[ox,oy],moved:false};stage.setPointerCapture(e.pointerId)};
+stage.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(dx,dy)<4&&!drag.moved)return;drag.moved=true;const [x,y]=drag.origin;if(drag.name!==undefined){pos[id(drag.name)]=[x+dx/z,y+dy/z];draw()}else{ox=x+dx;oy=y+dy;camera()}};
+stage.onpointerup=()=>{if(drag?.name!==undefined&&!drag.moved)select(drag.name,true);drag=null};stage.onpointercancel=()=>drag=null;
+window.onresize=fit;render();
+</script></html>

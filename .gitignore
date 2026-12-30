@@ -1,0 +1,16 @@
+*
+!/.gitignore
+!/README.md
+!/bun.lock
+!/bunfig.toml
+!/package.json
+!/tsconfig.json
+!/scripts/
+!/scripts/build.ts
+!/scripts/package.ts
+!/src/
+!/src/**/
+!/src/**/*.ts
+!/src/**/*.tsx
+!/src/database/worker.py
+!/src/relationships/canvas.html.txt
